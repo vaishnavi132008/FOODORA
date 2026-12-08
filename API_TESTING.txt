@@ -1,0 +1,52 @@
+FOODORA API TESTING
+===================
+
+Base URL:
+https://YOUR-FOODORA-API.onrender.com
+
+1) CREATE FOOD
+POST /api/foods
+Content-Type: application/json
+
+{
+  "name": "Chicken Burger",
+  "category": "Burger",
+  "price": 150,
+  "description": "Tasty chicken burger",
+  "image_url": "",
+  "available": true
+}
+
+2) READ ALL FOODS
+GET /api/foods
+
+Optional filters:
+GET /api/foods?category=Burger
+GET /api/foods?search=chicken
+
+3) READ ONE FOOD
+GET /api/foods/1
+
+4) UPDATE FOOD
+PUT /api/foods/1
+Content-Type: application/json
+
+{
+  "name": "Cheese Burger",
+  "category": "Burger",
+  "price": 180,
+  "description": "Cheese burger",
+  "image_url": "",
+  "available": true
+}
+
+5) DELETE FOOD
+DELETE /api/foods/1
+
+6) HEALTH CHECK
+GET /health
+
+Notes:
+- Replace ID 1 with the actual food ID returned by CREATE.
+- Open /docs on the deployed API to test requests interactively.
+- POST and PUT require the complete JSON body shown above.
