@@ -1,17 +1,13 @@
 services:
   - type: web
-    name: foodora-api
+    name: foodora-ai-chatbot
     runtime: python
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
     envVars:
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-4.1-mini
       - key: FRONTEND_ORIGINS
         value: "*"
-      - key: DATABASE_PATH
-        value: /var/data/foodora.db
-    # A persistent disk keeps SQLite data between deploys/restarts.
-    # Render persistent disks may require a paid service plan.
-    disk:
-      name: foodora-data
-      mountPath: /var/data
-      sizeGB: 1

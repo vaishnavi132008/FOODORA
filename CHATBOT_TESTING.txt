@@ -1,0 +1,50 @@
+FOODORA AI CHATBOT – API TESTING
+=================================
+
+Base URL:
+https://YOUR-FOODORA-AI.onrender.com
+
+1) Health check
+GET /health
+
+Expected:
+{"status":"ok"}
+
+2) Chat
+POST /api/chat
+Content-Type: application/json
+
+Request:
+{
+  "message": "What can you help me with?",
+  "history": []
+}
+
+Expected response shape:
+{
+  "reply": "I can help you with ..."
+}
+
+3) Chat with conversation history
+POST /api/chat
+
+{
+  "message": "Suggest something from the menu I shared.",
+  "history": [
+    {
+      "role": "user",
+      "content": "I like burgers."
+    },
+    {
+      "role": "assistant",
+      "content": "I can help you explore burger options."
+    }
+  ]
+}
+
+Swagger testing:
+Open https://YOUR-FOODORA-AI.onrender.com/docs
+Select POST /api/chat, click Try it out, enter the JSON request, and Execute.
+
+If response says AI is not configured:
+Add OPENAI_API_KEY as a private environment variable in Render and redeploy.

@@ -1,30 +1,22 @@
 import os
-import sqlite3
-from contextlib import contextmanager
-from pathlib import Path
-from typing import Optional
+from typing import List, Literal
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from openai import OpenAI
 from pydantic import BaseModel, Field
 
 
-# Local development uses foodora.db beside this file.
-# For hosting, set DATABASE_PATH to a persistent disk path if available.
-DB_PATH = os.getenv("DATABASE_PATH", str(Path(__file__).with_name("foodora.db")))
-
 app = FastAPI(
-    title="FOODORA API",
-    description="Food management API with Create, Read, Update and Delete operations.",
+    title="FOODORA AI Chatbot",
+    description="A simple AI assistant for the FOODORA food-ordering demo.",
     version="1.0.0",
 )
 
-# For a public demo this allows the GitHub Pages frontend to call the API.
-# Before production, set FRONTEND_ORIGINS to your exact website origin(s),
-# separated by commas, for example: https://yourname.github.io
-origins_env = os.getenv("FRONTEND_ORIGINS", "*")
-allowed_origins = ["*"] if origins_env == "*" else [
-    origin.strip() for origin in origins_env.split(",") if origin.strip()
+# Demo CORS setup. For deployment, set FRONTEND_ORIGINS to your GitHub Pages origin.
+origins_setting = os.getenv("FRONTEND_ORIGINS", "*")
+allowed_origins = ["*"] if origins_setting == "*" else [
+    origin.strip() for origin in origins_setting.split(",") if origin.strip()
 ]
 
 app.add_middleware(
@@ -35,176 +27,82 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+API_KEY = os.getenv("OPENAI_API_KEY")
+MODEL = os.getenv("OPENAI_MODEL", "gpt-4.1-mini")
 
-@contextmanager
-def database():
-    # Ensure the parent directory exists (important for mounted hosting disks).
-    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(DB_PATH)
-    connection.row_factory = sqlite3.Row
-    try:
-        yield connection
-    finally:
-        connection.close()
+SYSTEM_INSTRUCTIONS = """
+You are FOODORA Assistant, a friendly helper inside a student food-ordering demo website.
+Help users understand menu items, food categories, ordering steps, cart and bill questions.
+Keep answers short, clear, and friendly.
+You do not have access to live restaurant menus, user accounts, payments, order databases,
+or delivery tracking. Never claim that an order was placed, paid, prepared, or delivered.
+If asked about a specific restaurant/menu item and no details are provided, ask the user
+to share the menu details. Do not invent prices, availability, restaurant details, or order status.
+Do not ask users to share passwords, payment PINs, OTPs, or full card details.
+"""
 
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=4000)
 
-def initialize_database():
-    with database() as conn:
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS foods (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL,
-                category TEXT NOT NULL,
-                price REAL NOT NULL CHECK(price > 0),
-                description TEXT NOT NULL DEFAULT '',
-                image_url TEXT NOT NULL DEFAULT '',
-                available INTEGER NOT NULL DEFAULT 1
-            )
-            """
-        )
-        conn.commit()
-
-
-@app.on_event("startup")
-def on_startup():
-    initialize_database()
-
-
-class FoodCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
-    category: str = Field(min_length=1, max_length=60)
-    price: float = Field(gt=0)
-    description: str = Field(default="", max_length=500)
-    image_url: str = Field(default="", max_length=1000)
-    available: bool = True
-
-
-class FoodUpdate(FoodCreate):
-    pass
-
-
-def food_to_dict(row):
-    item = dict(row)
-    item["available"] = bool(item["available"])
-    return item
-
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+    history: List[ChatMessage] = Field(default_factory=list, max_length=20)
 
 @app.get("/")
-def root():
+def home():
     return {
-        "message": "Welcome to FOODORA API",
+        "message": "Welcome to FOODORA AI Chatbot API",
+        "chat_endpoint": "/api/chat",
         "docs": "/docs",
-        "foods_endpoint": "/api/foods",
     }
-
 
 @app.get("/health")
 def health():
     return {"status": "ok"}
 
-
-# CREATE: add a new food item
-@app.post("/api/foods", status_code=status.HTTP_201_CREATED)
-def create_food(food: FoodCreate):
-    with database() as conn:
-        cursor = conn.execute(
-            """
-            INSERT INTO foods
-                (name, category, price, description, image_url, available)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (
-                food.name.strip(),
-                food.category.strip(),
-                food.price,
-                food.description,
-                food.image_url,
-                int(food.available),
-            ),
+@app.post("/api/chat")
+def chat(request: ChatRequest):
+    if not API_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="AI is not configured. Add OPENAI_API_KEY in the hosting service environment variables."
         )
-        conn.commit()
-        new_id = cursor.lastrowid
 
-    return {"message": "Food created successfully", "id": new_id}
+    try:
+        client = OpenAI(api_key=API_KEY)
 
+        input_messages = [
+            {"role": "system", "content": SYSTEM_INSTRUCTIONS}
+        ]
 
-# READ: list all food items
-@app.get("/api/foods")
-def get_foods(category: Optional[str] = None, search: Optional[str] = None):
-    query = "SELECT * FROM foods WHERE 1=1"
-    values = []
+        # Keep only the most recent messages to limit request size.
+        for item in request.history[-10:]:
+            input_messages.append({
+                "role": item.role,
+                "content": item.content
+            })
 
-    if category:
-        query += " AND category = ?"
-        values.append(category)
+        input_messages.append({
+            "role": "user",
+            "content": request.message
+        })
 
-    if search:
-        query += " AND (name LIKE ? OR description LIKE ?)"
-        search_value = f"%{search}%"
-        values.extend([search_value, search_value])
-
-    query += " ORDER BY id DESC"
-
-    with database() as conn:
-        rows = conn.execute(query, values).fetchall()
-
-    return [food_to_dict(row) for row in rows]
-
-
-# READ: get one food item by ID
-@app.get("/api/foods/{food_id}")
-def get_food(food_id: int):
-    with database() as conn:
-        row = conn.execute(
-            "SELECT * FROM foods WHERE id = ?", (food_id,)
-        ).fetchone()
-
-    if row is None:
-        raise HTTPException(status_code=404, detail="Food not found")
-
-    return food_to_dict(row)
-
-
-# UPDATE: replace the details of a food item
-@app.put("/api/foods/{food_id}")
-def update_food(food_id: int, food: FoodUpdate):
-    with database() as conn:
-        cursor = conn.execute(
-            """
-            UPDATE foods
-            SET name = ?, category = ?, price = ?, description = ?,
-                image_url = ?, available = ?
-            WHERE id = ?
-            """,
-            (
-                food.name.strip(),
-                food.category.strip(),
-                food.price,
-                food.description,
-                food.image_url,
-                int(food.available),
-                food_id,
-            ),
+        response = client.responses.create(
+            model=MODEL,
+            input=input_messages,
         )
-        conn.commit()
 
-    if cursor.rowcount == 0:
-        raise HTTPException(status_code=404, detail="Food not found")
+        answer = response.output_text.strip()
+        if not answer:
+            answer = "Sorry, I couldn't prepare an answer. Please try again."
 
-    return {"message": "Food updated successfully", "id": food_id}
+        return {"reply": answer}
 
-
-# DELETE: remove a food item
-@app.delete("/api/foods/{food_id}")
-def delete_food(food_id: int):
-    with database() as conn:
-        cursor = conn.execute(
-            "DELETE FROM foods WHERE id = ?", (food_id,)
+    except Exception as exc:
+        # Avoid returning internal exception details or secrets to the browser.
+        print(f"FOODORA chatbot error: {type(exc).__name__}: {exc}")
+        raise HTTPException(
+            status_code=502,
+            detail="The AI service could not respond right now. Please try again."
         )
-        conn.commit()
-
-    if cursor.rowcount == 0:
-        raise HTTPException(status_code=404, detail="Food not found")
-
-    return {"message": "Food deleted successfully", "id": food_id}
