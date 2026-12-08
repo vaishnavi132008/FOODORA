@@ -1,0 +1,11 @@
+<!-- 1) Put this inside <head> of your index.html -->
+<link rel="stylesheet" href="alexa.css">
+
+<!-- 2) Put this just before </body> of your index.html -->
+<script src="alexa-knowledge.js"></script>
+<script>
+  // Leave apiUrl "" for offline mode. After deploying the backend, paste its URL:
+  window.ALEXA_CONFIG = { apiUrl: "", name: "Alexa" };
+  // window.ALEXA_CONFIG = { apiUrl: "https://YOUR-BACKEND.onrender.com/chat", name: "Alexa" };
+</script>
+<script src="alexa.js"></script>
